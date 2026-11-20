@@ -1,5 +1,6 @@
 from src.data_loader.base import DataLoader
 from src.data_loader.base import Example
+from src.data_loader.base import Label
 import json
 import os
 
@@ -64,12 +65,20 @@ class RAGTruthLoader(DataLoader):
             elif entry['task_type'] == 'Data2txt':
                 source_info_str = str(entry['source_info'])
 
+            # Keep only the fields that will be needed for the evaluator
+            labels = [
+                Label(**{label_field: label[label_field]for label_field in ['start', 'end', 'text', 'label_type']})
+                for label in entry['labels']
+            ]
+
+
+
             # Create example from the linked data dictionaries
             example = Example(entry['id'],
                               entry['prompt'],
                               source_info_str,
                               entry['response'],
-                              entry['labels'],
+                              labels,
                               entry['split'],
                               entry['source_id'],
                               entry['task_type'],

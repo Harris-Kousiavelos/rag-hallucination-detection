@@ -4,18 +4,30 @@ from typing import Optional
 import random
 
 @dataclass
+class Label:
+    start: int
+    end: int
+    text: str
+    label_type: str
+
+@dataclass
 class Example:
     id: str
     prompt: str
     source_info: str
     response: str
-    labels: list
+    labels: list[Label]
     split: Optional[str] = None
     source_id: Optional[str] = None
     task_type: Optional[str] = None
     model: Optional[str] = None
     quality: Optional[str] = None
     question: Optional[str] = None  # additional field to store the 'question' subfield of the source info in QA type tasks
+
+    # So that each example object can self-determine whether it contains a hallucination
+    @property
+    def has_hallucination(self):
+        return bool(self.labels)
 
 class DataLoader(ABC):
     # Steps 1., 2. and 3. are dataset specific methods and therefore are defined in their respective files
@@ -79,7 +91,8 @@ class DataLoader(ABC):
         #The seed is given a default value so that the same n examples are picked in every run,
         # keeping results comparable and reproducible
         if n and n < len(structured_data): structured_data = random.Random(seed).sample(structured_data, n)
-        # TODO: add explanatory comment
+        # Keeps only x random examples by the same seed to keep the LLM calls cheap and comparable.
+        # The seed produces the same random numbers for each call
 
         return structured_data  # the dataset transformed into containing example shaped data
 
