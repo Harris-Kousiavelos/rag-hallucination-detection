@@ -1,6 +1,15 @@
+from data_loader.base import Example
 from src.data_loader import ragtruth as rag_loader
+from src.utils.text import SentenceSeparator
+
 # test runs
 if __name__ == '__main__':
-    l = rag_loader.RAGTruthLoader()
-    dataset = l.read_data('data/raw')
-    linked_dataset = l.join_files(dataset)
+    loader = rag_loader.RAGTruthLoader()
+    examples = loader.read_data('data/raw')
+    linked_dataset = loader.join_files(examples)
+
+    example = loader.convert_into_example(linked_dataset)[0]
+
+    for sentence in SentenceSeparator().split(example.response):
+        print(sentence)
+
