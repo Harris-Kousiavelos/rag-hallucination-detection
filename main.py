@@ -8,8 +8,8 @@ if __name__ == '__main__':
     examples = loader.read_data('data/raw')
     linked_dataset = loader.join_files(examples)
 
-    example = loader.convert_into_example(linked_dataset)[0]
+    example = loader.convert_into_example(linked_dataset)[7000]
 
-    for sentence in SentenceSeparator().split(example.response):
+    for sentence in SentenceSeparator().split(example.source_info):
         print(sentence)
 

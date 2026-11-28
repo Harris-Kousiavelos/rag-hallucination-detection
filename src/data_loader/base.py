@@ -60,7 +60,8 @@ class DataLoader(ABC):
         pass
 
 
-    def filter(self, examples, split_filter=None,
+    @staticmethod
+    def filter(examples, split_filter=None,
                                         model_filter=None,
                                         task_type_filter=None,
                                         quality_filter=None):

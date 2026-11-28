@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 import spacy
-from spacy.lang.am.examples import sentences
 
 
 @dataclass
@@ -22,21 +21,27 @@ class SentenceSeparator:
         Splits the given text into sentences and returns a list of sentences along with their first and last+1 character positions.
         Trims the edges of each sentence where they contain gaps or newlines.
         Throws away empty sentences.
-        Merges the sentences that have less words than the word_lower_limit with the next sentence in the text
+        Merges the sentences that have fewer words than the word_lower_limit with the next sentence in the text
         """
         doc = self.nlp(text)
 
-        return self._merge([(self._trim(Sentence(sentence.text,
+        # Trim the sentence
+        trimmed = ((self._trim(Sentence(sentence.text,
                                                  sentence.start_char,
                                                  sentence.end_char)),
-                             self._count_words(sentence))
-                            for sentence in doc.sents
-                            if sentence.text.strip()],
+                             sentence)
+                            for sentence in doc.sents)
+
+        # Merge the small ones with their next and return
+        return self._merge([(trimmed_sentence, self._count_words(sentence))
+                            for trimmed_sentence, sentence in trimmed
+                            if trimmed_sentence.text],
                            text
                            # Also takes the original text as well to obtain the now erased sentence in-between chars
                            )
 
-    def _trim(self, sentence):
+    @staticmethod
+    def _trim(sentence):
         # Takes a Sentence object and trims sentence if it begins or ends with a gap
         l_trim = sentence.text.lstrip()  # The sentence text trimmed from the left
         lr_trim = sentence.text.strip()  # The sentence text trimmed from both left & right
@@ -50,42 +55,41 @@ class SentenceSeparator:
             sentence.start + diff_start,  # Trimmed start by getting the char difference from the left
             sentence.end - diff_end)  #  Trimmed end by getting the char difference from the right
 
-    def _count_words(self, sentence):
+    @staticmethod
+    def _count_words(sentence):
         # Not to be mistaken as an LLM token, this one depicts either a word, whitespace or a punctuation mark
         return sum(1 for token in sentence if not (token.is_punct or token.is_space))
 
     def _merge(self, pairs, og_text):
-
-        merge = False
+        # Takes pairs of Sentences & word_counts, as well as the original text and returns:
+        # small sentences merged with the next one in line or with the previous one if it's the last
+        pending = None  # sentence pending to be merged
+        pending_word_count = 0
         merged = []
 
-        if len(pairs) == 1: return [pairs[0][0]] # If there is only 1 sentence, return as is
-
         for sentence, word_count in pairs:
-            if merge:
-                new_txt = small_sentence.text + og_text[small_sentence.end:sentence.start] + sentence.text
-                new_start = small_sentence.start
-                word_count = small_sentence_word_count + word_count
-                merged_sentence = Sentence(new_txt, new_start, sentence.end)
-                sentence = merged_sentence
+            if pending is not None:
+                word_count = pending_word_count + word_count
+                sentence = Sentence(  # Construct the merged sentence
+                    og_text[pending.start:sentence.end],  # To merge the sentences, use the original text, in order not to lose the seperator
+                    pending.start,
+                    sentence.end)
 
             if word_count < self.word_lower_limit:
                 # Gets merged with the next Sentence
-                small_sentence = sentence
-                small_sentence_word_count = word_count
-                merge = True
+                pending, pending_word_count = sentence, word_count
             else:
-                merge = False
+                pending = None
                 merged.append(sentence)
 
         # For the final sentence, if not large enough, it gets merge with the previous one instead
-        if merge:
+        if pending is not None:
             if merged:
-                new_txt = merged[-1].text + og_text[merged[-1].end:small_sentence.start] + small_sentence.text
-                new_end = small_sentence.end
-                merged_sentence = Sentence(new_txt, merged[-1].start, new_end)
-                merged[-1] = merged_sentence
+                merged[-1] = Sentence(
+                    og_text[merged[-1].start:pending.end],
+                    merged[-1].start,
+                    pending.end)
             else:
-                merged = [small_sentence]
+                merged = [pending]
 
         return merged
