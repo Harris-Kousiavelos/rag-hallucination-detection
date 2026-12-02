@@ -1,15 +1,16 @@
 """
-Implementation of Microsoft's DeBERTa (Decoding-enhanced BERT with  disentangled Attention)
+Inference of Microsoft's DeBERTa (Decoding-enhanced BERT with  disentangled Attention)
 
-For each word the model stores it's position, so that it can understand their connection more efficiently.
+For each word the model stores its meaning and position separately, so that it can understand their connection more accurately.
 In this implementation the v3 base (=medium-sized) version will be used: MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli
 
 This model was additionally fine-tuned for NLI on 3 datasets: MNLI, FEVER and ANLI.
 """
-from src.nli.base import NLI
-from src.nli.base import NLIScores
-from transformers import AutoTokenizer, AutoModelForSequenceClassification
+
+import warnings
 import torch
+from transformers import AutoTokenizer, AutoModelForSequenceClassification
+from src.nli.base import NLI, NLIScores
 
 
 class DeBERTa(NLI):
@@ -20,9 +21,17 @@ class DeBERTa(NLI):
         self.device = device
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
         self.model = AutoModelForSequenceClassification.from_pretrained(model_name).to(device)
-        self.label2id = self.model.config.label2id # {'entailment': 0, 'neutral': 1, 'contradiction': 2}
+        self.label2id = self.model.config.label2id  # {'entailment': 0, 'neutral': 1, 'contradiction': 2}
+        self.max_length = self.model.config.max_position_embeddings  # the maximum token length for each pair
 
     def get_scores(self, pairs):
+        # Calculate the scores for each batch separately
+        scores = []
+        for pair_batch_id in range(0, len(pairs), self.batch_size):
+            scores.extend(self._get_batch_scores(pairs[pair_batch_id:pair_batch_id + self.batch_size]))
+        return scores
+
+    def _get_batch_scores(self, pairs):
 
         # 0. split the pairs of premise, hypothesis into distinct lists to load on to the tokenizer
         premises = [premise for premise, _ in pairs]
@@ -44,9 +53,16 @@ class DeBERTa(NLI):
         """
         inputs = self.tokenizer(premises,
                                 hypotheses,
-                                padding=True,             # So that all sentences are of the same size
-                                truncation='only_first',  # If pair length > 512 tokens => cut only the premise
-                                return_tensors='pt')      # So that the input_ids are torch tensors
+                                padding=True,               # So that all sentences are of the same size
+                                truncation='only_first',    # If pair length > max_length ( 512 tokens) => cut only the premise
+                                max_length=self.max_length,
+                                return_tensors='pt')        # So that the input_ids are torch tensors
+
+        # Check and notify if any premises have been cut off the inputs by the tokenizer
+        if ((self.max_length == inputs['attention_mask'].sum(dim=1))
+                .any()):
+            warnings.warn(f'Premise(s) have been cut off from specific pairs as the pairs length '
+                          f'was greater than the set limit of {self.max_length} tokens')
 
         # 2. Model. Pass the tokenizer's generated arrays into the model and store the logits after running the NN
         with torch.no_grad():
@@ -68,9 +84,9 @@ class DeBERTa(NLI):
 
         # 3. Softmax. Calculates the 3 probabilities by the formula softmax(x_i) = e^(x_i) / (e^(x_1) + e^(x_2) + e^(x_3))
         scores = [NLIScores(
-            pair_probabilities[self.label2id['entailment']],
-            pair_probabilities[self.label2id['contradiction']],
-            pair_probabilities[self.label2id['neutral']],
+            entailment=pair_probabilities[self.label2id['entailment']],
+            contradiction=pair_probabilities[self.label2id['contradiction']],
+            neutral=pair_probabilities[self.label2id['neutral']],
         ) for pair_probabilities in torch.softmax(logits, dim=1).tolist()]
 
         return scores
