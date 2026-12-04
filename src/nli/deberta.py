@@ -1,5 +1,5 @@
 """
-Inference of Microsoft's DeBERTa (Decoding-enhanced BERT with  disentangled Attention)
+Inference of Microsoft's DeBERTa (Decoding-enhanced BERT with disentangled Attention)
 
 For each word the model stores its meaning and position separately, so that it can understand their connection more accurately.
 In this implementation the v3 base (=medium-sized) version will be used: MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli
@@ -27,8 +27,16 @@ class DeBERTa(NLI):
     def get_scores(self, pairs):
         # Calculate the scores for each batch separately
         scores = []
-        for pair_batch_id in range(0, len(pairs), self.batch_size):
-            scores.extend(self._get_batch_scores(pairs[pair_batch_id:pair_batch_id + self.batch_size]))
+        cut_count = 0
+        for batch_start in range(0, len(pairs), self.batch_size):
+            batch_scores, batch_cut_count = self._get_batch_scores(pairs[batch_start:batch_start + self.batch_size])
+            scores.extend(batch_scores)
+            cut_count += batch_cut_count
+
+        if cut_count:
+            # Notify the user if any premises have been cut off the inputs by the tokenizer
+            warnings.warn(f'{cut_count} out of {len(pairs)} premise(s) have been cut off, as their pair was '
+                          f'longer than the set limit of {self.max_length} tokens')
         return scores
 
     def _get_batch_scores(self, pairs):
@@ -53,33 +61,30 @@ class DeBERTa(NLI):
         """
         inputs = self.tokenizer(premises,
                                 hypotheses,
-                                padding=True,               # So that all sentences are of the same size
-                                truncation='only_first',    # If pair length > max_length ( 512 tokens) => cut only the premise
+                                padding=True,               # Pad each pair to the longest one in the batch
+                                truncation='only_first',    # If pair length > max_length (512 tokens) => cut only the premise
                                 max_length=self.max_length,
-                                return_tensors='pt')        # So that the input_ids are torch tensors
+                                return_tensors='pt')        # So that the arrays are torch tensors
 
-        # Check and notify if any premises have been cut off the inputs by the tokenizer
-        if ((self.max_length == inputs['attention_mask'].sum(dim=1))
-                .any()):
-            warnings.warn(f'Premise(s) have been cut off from specific pairs as the pairs length '
-                          f'was greater than the set limit of {self.max_length} tokens')
+        # A pair that is exactly max_length tokens long without being cut is also counted (rare)
+        cut_count = (self.max_length == inputs['attention_mask'].sum(dim=1)).sum().item()
 
         # 2. Model. Pass the tokenizer's generated arrays into the model and store the logits after running the NN
         with torch.no_grad():
             logits = self.model(**inputs.to(self.device)).logits
         """
         The logits' shape is of size Nx3. 
-        Where for each pair of premise-hypothesis the model has concluded on which category does it lean towards to.
+        Where for each pair of premise-hypothesis the model has concluded on which category it leans towards.
         Each of the 3 columns stands for 1 category (entailment, neutral, contradiction).
         Each of the N rows stands for one premise-hypothesis pair, in the order they were given.
         
-        Therefore a logit of [
+        Therefore logits of [
                                 [2.1, 0.3, -1.5]
                                 ... (N)
                                 ]
                                 
-                                for the 0th pair, has the model opt that the hypothesis derives from the premise, 
-                               as the logit of the entailment is significantly higher than the other two.
+                                for the 0th pair, the model concludes that the hypothesis derives from the premise, 
+                                as the logit of the entailment is significantly higher than the other two.
         """
 
         # 3. Softmax. Calculates the 3 probabilities by the formula softmax(x_i) = e^(x_i) / (e^(x_1) + e^(x_2) + e^(x_3))
@@ -89,4 +94,4 @@ class DeBERTa(NLI):
             neutral=pair_probabilities[self.label2id['neutral']],
         ) for pair_probabilities in torch.softmax(logits, dim=1).tolist()]
 
-        return scores
+        return scores, cut_count

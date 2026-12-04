@@ -21,7 +21,8 @@ class SentenceSeparator:
         Splits the given text into sentences and returns a list of sentences along with their first and last+1 character positions.
         Trims the edges of each sentence where they contain gaps or newlines.
         Throws away empty sentences.
-        Merges the sentences that have fewer words than the word_lower_limit with the next sentence in the text
+        Merges the sentences that have fewer words than the word_lower_limit with the next sentence in the text.
+                                                (Except for the last one, that gets merged with the previous sentence)
         """
         doc = self.nlp(text)
 
@@ -71,7 +72,7 @@ class SentenceSeparator:
             if pending is not None:
                 word_count = pending_word_count + word_count
                 sentence = Sentence(  # Construct the merged sentence
-                    og_text[pending.start:sentence.end],  # To merge the sentences, use the original text, in order not to lose the seperator
+                    og_text[pending.start:sentence.end],  # To merge the sentences, use the original text, in order not to lose the separator
                     pending.start,
                     sentence.end)
 
@@ -82,7 +83,7 @@ class SentenceSeparator:
                 pending = None
                 merged.append(sentence)
 
-        # For the final sentence, if not large enough, it gets merge with the previous one instead
+        # For the final sentence, if not large enough, it gets merged with the previous one instead
         if pending is not None:
             if merged:
                 merged[-1] = Sentence(

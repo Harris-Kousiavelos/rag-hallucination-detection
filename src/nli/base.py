@@ -20,5 +20,5 @@ class NLI(ABC):
 
     @abstractmethod
     def get_scores(self, pairs):
-        # Takes a list of pairs of premise, hypothesis and returns 1 NLIScores object
+        # Takes a list of (premise, hypothesis) pairs and returns a list of NLIScores, one per pair, in the same order
         pass
